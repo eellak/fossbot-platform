@@ -1,6 +1,7 @@
 import { makeArrowGeometry, makeWedgeGeometry } from './primitiveGeometry'
 import { applyLabelLocalTransform, freeLabelOrientation, labelFaceFrame, modelLabelFrame, type LabelAttachment, type LabelFace, type RuntimeLabelAttachment } from './labelAttachment'
 import * as THREE from 'three'
+import { applyTileImage } from './tileImage'
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js'
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
@@ -40,6 +41,8 @@ interface BaseEntry {
   material?: { color?: string | number }
   position: [number, number]
   name?: string
+  texture?: string
+  tile?: [number, number]
 }
 
 interface CubeEntry {
@@ -397,10 +400,11 @@ export function buildBaseVisual(entry: BaseEntry): VisualBuilt {
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
   })
+  if (entry.texture) applyTileImage(mat, entry.texture, entry.dimensions, entry.tile)
   const mesh = new THREE.Mesh(geom, mat)
   mesh.position.set(entry.position[0], 0.001, entry.position[1])
   mesh.name = entry.name ?? 'base'
-  mesh.renderOrder = 4
+  mesh.renderOrder = entry.texture ? 3 : 4
   return { object: mesh }
 }
 

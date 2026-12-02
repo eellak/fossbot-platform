@@ -32,6 +32,7 @@ export interface EditorRightInspectorProps extends LineEditorActions {
   onStagePreview: (stage: EditorStage | null) => void;
   onFocusObjects: (ids: string[]) => void;
   onLookThroughCamera?: (camera: EditorStageObject) => void;
+  onEditFloorImage?: (id: string) => void;
   onToggleValidationOverride: (id: string, enabled: boolean) => void;
   onPrefsChange: (patch: Partial<StageBuilderPreferences>) => void;
   onResetPrefs: () => void;
@@ -134,6 +135,11 @@ function StageContext({ stage, onStageChange, onStagePreview }: Pick<EditorRight
             onChange={(color) => onStageChange({ ...stage, floor: { ...stage.floor, color } })}
           />
         </FieldRow>
+        <FieldRow label="Grid"><FormControlLabel control={<Switch size="small" checked={stage.metadata.gridVisible ?? true} onChange={(event) => patchMetadata({ gridVisible: event.target.checked })} />} label="Show grid" /></FieldRow>
+        <FieldRow label="Grid spacing">
+          <StageBuilderNumberField {...commonNumberProps} value={stage.metadata.gridSize ?? 0.5} inputProps={{ min: 0.1, step: 0.1, 'aria-label': 'Grid spacing in metres' }} onChange={(event) => patchMetadata({ gridSize: Math.max(0.1, num(event.target.value, 0.5)) })} />
+        </FieldRow>
+        <FullRow><Typography variant="caption">The grid is an editor guide. It does not appear in simulation or set movement snapping.</Typography></FullRow>
       </Section>
 
       <Section title="Background">
@@ -168,19 +174,11 @@ function StageContext({ stage, onStageChange, onStagePreview }: Pick<EditorRight
   );
 }
 
-function SettingsContext({ stage, onStageChange, prefs, onPrefsChange, onResetPrefs }: Pick<EditorRightInspectorProps, 'stage' | 'onStageChange' | 'prefs' | 'onPrefsChange' | 'onResetPrefs'>) {
+function SettingsContext({ prefs, onPrefsChange, onResetPrefs }: Pick<EditorRightInspectorProps, 'prefs' | 'onPrefsChange' | 'onResetPrefs'>) {
   const { colors: editorColors } = useEditorTheme();
   return (
     <Stack spacing={0} sx={{ color: editorColors.text }}>
-      <ContextHeader title="Editor settings" description="View options and local workspace preferences." />
-      <Section title="Editor view">
-        <FullRow><FormControlLabel control={<Switch size="small" checked={stage.metadata.gridVisible ?? true} onChange={(event) => onStageChange({ ...stage, metadata: { ...stage.metadata, gridVisible: event.target.checked } })} />} label="Show grid" /></FullRow>
-        <FieldRow label="Grid spacing">
-          <StageBuilderNumberField {...commonNumberProps} value={stage.metadata.gridSize ?? 0.5} inputProps={{ min: 0.1, step: 0.1, 'aria-label': 'Grid spacing in metres' }} onChange={(event) => onStageChange({ ...stage, metadata: { ...stage.metadata, gridSize: Math.max(0.1, num(event.target.value, 0.5)) } })} />
-        </FieldRow>
-        <FullRow><Typography variant="caption">The grid is an editor guide saved with this stage. It does not appear in simulation or set movement snapping.</Typography></FullRow>
-      </Section>
-
+      <ContextHeader title="Editor settings" description="Local workspace preferences for this browser." />
       <Section title="Workspace">
         <FieldRow label="Style">
           <TextField {...commonFieldProps} select value={prefs.styleVariant} inputProps={{ 'aria-label': 'Editor style' }} onChange={(event) => onPrefsChange({ styleVariant: event.target.value as StageBuilderPreferences['styleVariant'] })}>
@@ -259,6 +257,7 @@ export function EditorRightInspector({
   onStageChange,
   onObjectChange, onObjectPreview, onStagePreview, onFocusObjects,
   onLookThroughCamera,
+  onEditFloorImage,
   onToggleValidationOverride,
   onPrefsChange,
   onResetPrefs,
@@ -301,11 +300,12 @@ export function EditorRightInspector({
             onLineOperationChange={onLineOperationChange}
             onDeleteLine={onDeleteLine} onLinePreview={onLinePreview}
             onLookThroughCamera={onLookThroughCamera}
+            onEditFloorImage={onEditFloorImage}
           />
         )}
         {context === 'empty' && <EmptyContext />}
         {context === 'stage' && <StageContext stage={stage} onStageChange={onStageChange} onStagePreview={onStagePreview} />}
-        {context === 'settings' && <SettingsContext stage={stage} onStageChange={onStageChange} prefs={prefs} onPrefsChange={onPrefsChange} onResetPrefs={onResetPrefs} />}
+        {context === 'settings' && <SettingsContext prefs={prefs} onPrefsChange={onPrefsChange} onResetPrefs={onResetPrefs} />}
         {context === 'validation' && <ValidationContext onFocusObjects={onFocusObjects} results={validationResults} onToggleOverride={onToggleValidationOverride} onBack={() => onTabChange('stage')} />}
         {context === 'testSettings' && <Stack>
           <ContextHeader title="Test settings" description="Camera behaviour when running this stage." />

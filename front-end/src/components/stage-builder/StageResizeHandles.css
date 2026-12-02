@@ -94,3 +94,24 @@ canvas[data-resize-axis="y"] { cursor: ns-resize; }
 .stage-resize-handles[data-faces] button[data-active-face]::after {
   content: attr(data-direction) ' ' attr(data-size);
 }
+
+/* Floor tiles keep visible corner handles: they scale both sides together. */
+.stage-resize-handles[data-faces] button[data-corner] {
+  width: 28px;
+  height: 28px;
+  pointer-events: auto;
+}
+
+.stage-resize-handles[data-faces] button[data-corner]::before {
+  display: block;
+  border-radius: 50%;
+}
+
+.stage-resize-handles[data-faces] button[data-corner]:is(:hover, :focus-visible, [data-dragging])::after {
+  display: block;
+  content: attr(data-size);
+}
+
+@media (pointer: coarse) {
+  .stage-resize-handles[data-faces] button[data-corner] { width: 44px; height: 44px; }
+}

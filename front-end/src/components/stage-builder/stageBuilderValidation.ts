@@ -169,7 +169,8 @@ export function validateStageBuilderStage(stage: EditorStage): StageBuilderValid
         }
       }
       for (const visual of bounds.filter((entry) => !entry.bounds.solid)) {
-        if (visual.object.id === spawn.id) continue;
+        // Floor images are meant to lie under the robot, like a printed track.
+        if (visual.object.id === spawn.id || (visual.object.kind === 'base' && visual.object.texture)) continue;
         if (boundsIntersect(spawnBounds, visual.bounds, 0.02)) {
           results.push(result(stage, `object:${spawn.id}:spawn-view-obstructed:${visual.object.id}`, 'warning', [spawn.id, visual.object.id], 'Robot spawn view may be obstructed.', `${labelFor(visual.object)} overlaps the robot start area. It will not block collision, but it may obscure the spawn view or make the start area confusing.`));
         }

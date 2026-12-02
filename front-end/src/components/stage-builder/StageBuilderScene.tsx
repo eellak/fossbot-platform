@@ -23,6 +23,7 @@ import { disposeScene, initScene, renderScene, type SceneHandle } from 'src/simu
 import { loadRobotV2 } from 'src/simulator/robot/v2';
 import { SENSOR_LAYOUT } from 'src/simulator/sensors/layout';
 import { createStageAssetResolver } from 'src/simulator/stages/assets';
+import { applyTileImage } from 'src/simulator/stages/tileImage';
 import { surfaceDetails } from 'src/simulator/stages/surfaceDetails';
 import { faceDragDirection, faceGeometry, highlightResizeFace, isResizableShape, pickResizeFace } from './stageBuilderFaceResize';
 import { StageResizeHandles, type ResizeControl } from './StageResizeHandles';
@@ -43,7 +44,8 @@ import { listenForViewportMultiSelect, movableSelectionMembers } from './stageBu
 
 export type StageBuilderTransformMode = 'select' | 'translate' | 'rotate' | 'scale';
 export type StageBuilderCameraView = 'perspective' | 'top' | 'bottom' | 'front' | 'back' | 'left' | 'right' | 'camera';
-export type StageBuilderCameraViewRequest = { view: StageBuilderCameraView; nonce: number };
+/** remember saves the current camera before moving; restore puts a remembered camera back instead of the preset. */
+export type StageBuilderCameraViewRequest = { view: StageBuilderCameraView; nonce: number; remember?: boolean; restore?: boolean };
 
 export interface StageBuilderSceneProps {
   keyboardEnabled?: boolean;
@@ -1141,19 +1143,24 @@ export function makeObjectRoot(object: EditorStageObject, options: ObjectVisualO
     root = mesh;
     pickables.push(mesh);
   } else if (object.kind === 'base') {
-    const softOpacity = ['target', 'checkpoint', 'dangerZone', 'sensorZone'].includes(object.semanticKind || '') ? 0.62 : 0.9;
-    const mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(object.dimensions[0], object.dimensions[1]),
-      new THREE.MeshStandardMaterial({
-        color: materialColor(object.color, options, colors),
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: options.ghost ? 0.42 : softOpacity,
-        polygonOffset: true,
-        polygonOffsetFactor: -1,
-        polygonOffsetUnits: -1,
-      }),
-    );
+    const softOpacity = object.texture ? 1 : ['target', 'checkpoint', 'dangerZone', 'sensorZone'].includes(object.semanticKind || '') ? 0.62 : 0.9;
+    const material = new THREE.MeshStandardMaterial({
+      color: materialColor(object.color, options, colors),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: options.ghost ? 0.42 : softOpacity,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    if (object.texture && !options.ghost) {
+      applyTileImage(material, options.resolvedAssetUrl ?? context.resolveAssetUrl?.(object.texture) ?? object.texture, object.dimensions, object.tile, context.onVisualReady);
+      const tint = validationTint(options.validationSeverity, colors);
+      if (tint) material.color.set(tint);
+    }
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(object.dimensions[0], object.dimensions[1]), material);
+    // After the see-through editor floor, before other floor markers so they stay on top of images.
+    mesh.renderOrder = object.texture ? 1 : 2;
     mesh.rotation.x = -Math.PI / 2;
     mesh.position.set(object.position[0], 0.006, object.position[2]);
     root = mesh;
@@ -1754,6 +1761,7 @@ export const StageBuilderScene = React.forwardRef<StageBuilderSceneHandle, Stage
   const shiftHeldRef = useRef(false);
   const altHeldRef = useRef(false);
   const friendlyDragRef = useRef<FriendlyDragState | null>(null);
+  const rememberedCameraRef = useRef<{ position: THREE.Vector3; up: THREE.Vector3; target: THREE.Vector3 } | null>(null);
   const groupTransformRef = useRef<GroupTransformState | null>(null);
   const transformStartRef = useRef<{ operation: TransformOperation; object: EditorStageObject | null; matrix: THREE.Matrix4 | null; scale: THREE.Vector3 | null } | null>(null);
   const lookThroughCameraIdRef = useRef<string | null>(lookThroughCameraId);
@@ -2629,6 +2637,18 @@ export const StageBuilderScene = React.forwardRef<StageBuilderSceneHandle, Stage
 
       const hits = pickScene(event);
       const firstHit = hits[0];
+      // Pressing inside a selected floor tile drags it across the floor in every tool.
+      if (lineActionsRef.current.lineOperation.mode === 'select' && selected?.kind === 'base' && selectedRoot && canTransform(selected) && !event.shiftKey
+        && firstHit?.object.userData.stageObjectId === selected.id && raycaster.ray.intersectPlane(floorPlane, floorHit)) {
+        event.preventDefault();
+        sceneHandle.controls.enabled = false;
+        dragStartHit.copy(floorHit);
+        dragStartPosition.copy(selectedRoot.position);
+        friendlyDragRef.current = { kind: 'move' };
+        selectedRoot.updateMatrix();
+        transformStartRef.current = { operation: { mode: 'translate', axes: (axisLockRef.current || 'XZ').toUpperCase(), space: 'world' }, object: selected, matrix: selectedRoot.matrix.clone(), scale: selectedRoot.scale.clone() };
+        return;
+      }
       if (firstHit?.object.userData.stageObjectId) {
         const currentId = selectedRef.current;
         let nextId = firstHit.object.userData.stageObjectId as string;
@@ -3295,7 +3315,7 @@ export const StageBuilderScene = React.forwardRef<StageBuilderSceneHandle, Stage
       // Attached labels follow their parent's transform, so they always rebuild. Everything
       // else (including unattached labels) can be reused when its visual key is stable.
       const reusableKind = !(object.kind === 'text' && object.attachment?.parentId);
-      const resolvedAssetUrl = object.kind === 'model' ? resolveAssetUrl(object.filename) : undefined;
+      const resolvedAssetUrl = object.kind === 'model' ? resolveAssetUrl(object.filename) : object.kind === 'base' && object.texture ? resolveAssetUrl(object.texture) : undefined;
       const key = reusableKind
         ? objectVisualKey(object, { severity, sensorHelpersVisible, collisionWireVisible, styleVariant, resolvedAssetUrl })
         : null;
@@ -3399,6 +3419,18 @@ export const StageBuilderScene = React.forwardRef<StageBuilderSceneHandle, Stage
   useEffect(() => {
     const sceneHandle = sceneRef.current;
     if (!sceneHandle || !cameraViewRequest?.nonce) return;
+    const { camera, controls } = sceneHandle;
+    const saved = rememberedCameraRef.current;
+    if (cameraViewRequest.restore && saved) {
+      rememberedCameraRef.current = null;
+      camera.position.copy(saved.position);
+      camera.up.copy(saved.up);
+      controls.target.copy(saved.target);
+      camera.lookAt(saved.target);
+      controls.update();
+      return;
+    }
+    if (cameraViewRequest.remember) rememberedCameraRef.current = { position: camera.position.clone(), up: camera.up.clone(), target: controls.target.clone() };
     applyStageBuilderCameraView(sceneHandle, cameraViewRequest.view, stageDimensionsRef.current);
   }, [cameraViewRequest]);
 

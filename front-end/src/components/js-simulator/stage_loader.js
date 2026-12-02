@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { plane, updateTexture,updateColor,updateDimensions } from './floor_loader.js';
 import { loadBaseObject,setPosition } from './robot_loader.js';
 import CustomObject from './custom_objects.js';
+import { applyTileImage } from '../../simulator/stages/tileImage.ts';
 import { color } from 'framer-motion';
 
 export let robot_position = [0, 0, 0]; 
@@ -51,11 +52,15 @@ export function loadObjectsFromEntries(entries, scene) {
 
                     // updateDimensions(...obj.dimensions);
                 }else if(obj.type === 'base'){
-                    const base_plane = new THREE.Mesh(new THREE.PlaneGeometry(obj.dimensions[0],obj.dimensions[1]), new THREE.MeshStandardMaterial({ color: obj.material.color, side: THREE.DoubleSide }));
-                    base_plane.rotation.x = Math.PI / 2;
+                    const base_material = new THREE.MeshStandardMaterial({ color: obj.material?.color, side: THREE.DoubleSide });
+                    if (obj.texture) applyTileImage(base_material, obj.texture, obj.dimensions, obj.tile);
+                    const base_plane = new THREE.Mesh(new THREE.PlaneGeometry(obj.dimensions[0],obj.dimensions[1]), base_material);
+                    // Same facing as the builder and the current simulator, so images are not mirrored.
+                    base_plane.rotation.x = -Math.PI / 2;
                     base_plane.position.x = obj.position[0];
                     base_plane.position.z = obj.position[1];
                     base_plane.position.y = -0.019;
+                    base_plane.renderOrder = obj.texture ? 1 : 2;
                     scene.add(base_plane);
                 }else if(obj.type === 'model'){                    
                     const customObject = new CustomObject(

@@ -19,7 +19,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from 'src/authentication/AuthProvider';
 import type { EditorStage, EditorStageObject, StageSemanticKind, Vec3 } from 'src/components/stage-builder/types';
 import { downloadStageJson, downloadStageSource, makeLocalStageId, stageRecordFromImportedJson } from 'src/components/stage-builder/localStages';
-import { StageBuilderScene, type StageBuilderCameraView, type StageBuilderSceneHandle, type StageBuilderTransformMode } from 'src/components/stage-builder/StageBuilderScene';
+import { StageBuilderScene, type StageBuilderCameraView, type StageBuilderCameraViewRequest, type StageBuilderSceneHandle, type StageBuilderTransformMode } from 'src/components/stage-builder/StageBuilderScene';
 import { configToEditorStage, createDemoEditorStage, DEFAULT_STAGE_FLOOR, DEFAULT_STAGE_METADATA, editorStageToRecord } from 'src/components/stage-builder/serialize';
 import {
   defaultStageBuilderPreferences,
@@ -43,6 +43,7 @@ import { StageLineToolbar } from 'src/components/stage-builder/StageLineToolbar'
 import { EditorViewportToolRail, EditorViewportSnapControls } from 'src/components/stage-builder/EditorViewportToolRail';
 import { EditorViewportCameraGizmo } from 'src/components/stage-builder/EditorViewportCameraGizmo';
 import VideocamIcon from '@mui/icons-material/Videocam';
+import AddPhotoAlternateOutlinedIcon from '@mui/icons-material/AddPhotoAlternateOutlined';
 import { EditorPanelTab } from 'src/components/stage-builder/EditorPanelTab';
 import { EditorRightInspector, type InspectorTab } from 'src/components/stage-builder/EditorRightInspector';
 import { stageFingerprint } from 'src/components/stage-builder/stageBuilderDrafts';
@@ -50,7 +51,7 @@ import { listStageRecovery, recoverySessionScope, findStageRecovery, type Recent
 import { upgradeStageRecord, type StageMigrationDiagnostic } from 'src/components/stage-builder/stageBuilderMigration';
 import { writeStageBuilderRunHandoff } from 'src/components/stage-builder/stageBuilderRunHandoff';
 import { EditorThemeProvider, getEditorColors, getEditorPanelSx, getEditorTabsSx, getEditorTones, getEditorType, getInspectorPanelSx, useEditorTheme } from 'src/components/stage-builder/stageBuilderEditorTheme';
-import { CUSTOM_OBJECT_DEFAULT_FIT_METERS, CUSTOM_OBJECT_DIMENSION_EPSILON, CUSTOM_OBJECT_MAX_FILE_SIZE_BYTES } from 'src/components/stage-builder/stageBuilderCustomObjects';
+import { CUSTOM_OBJECT_DEFAULT_FIT_METERS, CUSTOM_OBJECT_DIMENSION_EPSILON, CUSTOM_OBJECT_MAX_FILE_SIZE_BYTES, fitFloorImage, readFloorImage } from 'src/components/stage-builder/stageBuilderCustomObjects';
 import { getGitHubBootstrapLinks, getGitHubLoginUrl, getGitHubProviderStatus, type GitHubProviderStatus } from 'src/stages/ProviderAuthApi';
 import { createStageOnProvider, loadStageFromProvider, ProviderRequestError, updateStageOnProvider, type ProviderStageListItem, type ProviderStageRef } from 'src/stages/StagesApi';
 import { SaveToProviderDialog, type SaveToProviderValues } from 'src/stages/SaveToProviderDialog';
@@ -419,6 +420,7 @@ const StageBuilderPage = () => {
   const editorTones = useMemo(() => getEditorTones(editorVariant), [editorVariant]);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const customObjectInputRef = useRef<HTMLInputElement | null>(null);
+  const floorImageInputRef = useRef<HTMLInputElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const sceneHandleRef = useRef<StageBuilderSceneHandle | null>(null);
   const providerStatusCacheRef = useRef(0);
@@ -449,7 +451,9 @@ const StageBuilderPage = () => {
   useEffect(() => { setLineOperation(current => reconcileLineOperation(current, stage.objects)); }, [stage.objects]);
   const [transformMode, setTransformMode] = useState<StageBuilderTransformMode>('translate');
   const [focusRequestNonce, setFocusRequestNonce] = useState(0);
-  const [cameraViewRequest, setCameraViewRequest] = useState<{ view: StageBuilderCameraView; nonce: number } | null>(null);
+  const [cameraViewRequest, setCameraViewRequest] = useState<StageBuilderCameraViewRequest | null>(null);
+  // Image edit mode after an upload: what to put back when it ends.
+  const [floorImageEdit, setFloorImageEdit] = useState<{ id: string; view: StageBuilderCameraView; lookThroughCameraId: string | null; transformMode: StageBuilderTransformMode } | null>(null);
   const [lookThroughCameraId, setLookThroughCameraId] = useState<string | null>(null);
   const [sensorHelpersVisible, setSensorHelpersVisible] = useState(false);
   const [collisionWireVisible, setCollisionWireVisible] = useState(false);
@@ -1284,6 +1288,11 @@ const StageBuilderPage = () => {
       rememberRecentItem({ type: 'object', id: kind });
       return;
     }
+    if (kind === 'floorImage') {
+      rememberRecentItem({ type: 'object', id: kind });
+      floorImageInputRef.current?.click();
+      return;
+    }
     if (kind === 'floor') {
       handleOpenStageSettings();
       setMessage('Floor settings are edited in the Stage inspector.');
@@ -1353,6 +1362,56 @@ const StageBuilderPage = () => {
     reader.onerror = () => reject(reader.error || new Error('File read failed.'));
     reader.readAsDataURL(file);
   });
+
+  const handleImportFloorImage = async (file?: File) => {
+    if (!file) return;
+    try {
+      await addFloorImage(file);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Floor image import failed.');
+    } finally {
+      if (floorImageInputRef.current) floorImageInputRef.current.value = '';
+    }
+  };
+
+  const addFloorImage = async (file: File) => {
+    const image = await readFloorImage(file, readFileAsDataUrl);
+    const id = makeLocalStageId();
+    const object: EditorStageObject = {
+      id,
+      kind: 'base',
+      semanticKind: 'floorImage',
+      name: file.name.replace(/\.[^.]+$/, '') || 'floor image',
+      position: [0, 0, 0],
+      dimensions: fitFloorImage(image.width, image.height, (stage.floor || DEFAULT_STAGE_FLOOR).dimensions),
+      color: '#ffffff',
+      texture: image.url,
+    };
+    commitStage((current) => ({ ...current, objects: [...current.objects, object] }), { selectIds: [id], message: `${file.name} added to the floor. Drag it to move it, drag a corner to scale it, then select Done.` });
+    setInspectorTab('object');
+    editFloorImage(id);
+  };
+
+  const editFloorImage = (id: string) => {
+    // A second image during image editing keeps the camera and tool from before the first.
+    setFloorImageEdit({ ...(floorImageEdit || { view: cameraViewRequest?.view || 'perspective', lookThroughCameraId, transformMode }), id });
+    setTransformMode('scale');
+    setLookThroughCameraId(null);
+    setCameraViewRequest((current) => ({ view: 'top', nonce: (current?.nonce || 0) + 1, remember: !floorImageEdit }));
+  };
+
+  const finishFloorImageEdit = () => {
+    if (!floorImageEdit) return;
+    setFloorImageEdit(null);
+    setTransformMode(floorImageEdit.transformMode);
+    setCameraViewRequest((current) => ({ view: floorImageEdit.view, nonce: (current?.nonce || 0) + 1, restore: true }));
+    if (floorImageEdit.lookThroughCameraId) setLookThroughCameraId(floorImageEdit.lookThroughCameraId);
+  };
+
+  // Selecting something else, deleting the image or undoing the upload also finishes image editing.
+  useEffect(() => {
+    if (floorImageEdit && (selectedIds.length !== 1 || selectedIds[0] !== floorImageEdit.id || !stage.objects.some((object) => object.id === floorImageEdit.id))) finishFloorImageEdit();
+  }, [floorImageEdit, selectedIds, stage.objects]);
 
   const handleImportCustomObject = async (file?: File) => {
     if (!file) return;
@@ -1980,6 +2039,7 @@ const StageBuilderPage = () => {
       if (isTypingTarget(event.target)) return;
       const key = event.key.toLowerCase();
       if (key === 'escape' && placement) { setPlacement(null); return; }
+      if (key === 'escape' && floorImageEdit) { finishFloorImageEdit(); return; }
       if (!prefs.keyboardShortcutsEnabled) return;
       const ctrl = event.ctrlKey || event.metaKey;
       if (placingLabel && !ctrl && !event.altKey && (key === '[' || key === ']')) {
@@ -2004,7 +2064,7 @@ const StageBuilderPage = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [savedPreviewOpen, prefs.keyboardShortcutsEnabled, placement, deletingStage, stage, selectedId, selectedIds, selectedGroupId, snapSettings, historyVersion, lookThroughCameraId, lineOperation]);
+  }, [savedPreviewOpen, prefs.keyboardShortcutsEnabled, placement, deletingStage, stage, selectedId, selectedIds, selectedGroupId, snapSettings, historyVersion, lookThroughCameraId, lineOperation, floorImageEdit]);
 
   const leftPanel = (
     <EditorLeftPanel
@@ -2070,6 +2130,7 @@ const StageBuilderPage = () => {
       onStagePreview={setAppearancePreview}
       onFocusObjects={(ids) => { handleSelectionChange(ids); setFocusRequestNonce(value => value + 1); setInspectorTab('object'); }}
       onLookThroughCamera={requestLookThroughCamera}
+      onEditFloorImage={editFloorImage}
       onToggleValidationOverride={toggleValidationOverride}
       onPrefsChange={setPref}
       onResetPrefs={() => setPrefs(defaultStageBuilderPreferences)}
@@ -2191,6 +2252,7 @@ const StageBuilderPage = () => {
       />
       <input ref={importInputRef} type="file" accept="application/json,.json" hidden onChange={(event) => handleImportFile(event.target.files?.[0])} />
       <input ref={customObjectInputRef} type="file" accept=".obj,.stl,.glb,model/obj,model/stl,model/gltf-binary,text/plain,application/sla" hidden onChange={(event) => handleImportCustomObject(event.target.files?.[0])} />
+      <input ref={floorImageInputRef} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(event) => handleImportFloorImage(event.target.files?.[0])} />
 
       <Box sx={{ flex: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
         {leftPanelVisible && desktopPanels && <Box sx={{ width: leftPanelWidth, flex: '0 0 auto', minHeight: 0, overflow: 'hidden' }}>{leftPanel}</Box>}
@@ -2298,52 +2360,13 @@ const StageBuilderPage = () => {
           </Box>
           {!isGuest && <StageAuthoringAssistant stage={stage} selectedIds={assistantSelectedIds} validation={validationResults} migrationDiagnostics={migrationDiagnostics} localStageId={localStage?.id} onApply={applyAssistantStage} onPreviewStageChange={handleAssistantPreviewStageChange} />}
           {lookThroughCamera && lookThroughCamera.kind === 'camera' && (
-            <Box sx={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 6, maxWidth: 'min(420px, calc(100% - 32px))', pointerEvents: 'none' }}>
-              <Stack
-                direction="row"
-                spacing={0.75}
-                alignItems="center"
-                sx={{
-                  maxWidth: '100%',
-                  minWidth: 0,
-                  height: 34,
-                  px: 1,
-                  bgcolor: editorColors.glass,
-                  color: editorColors.text,
-                  border: `1px solid ${editorColors.border}`,
-                  borderRadius: 0.75,
-                  backdropFilter: 'blur(10px)',
-                  pointerEvents: 'auto',
-                }}
-              >
-                <VideocamIcon fontSize="small" sx={{ color: editorTones.camera.accent, flexShrink: 0 }} />
-                <Typography variant="caption" noWrap sx={{ minWidth: 0, fontWeight: 800, color: editorColors.textStrong }}>Looking through {cameraPreviewName(lookThroughCamera.name)}</Typography>
-                <Button
-                  size="small"
-                  variant="text"
-                  onClick={() => { setLookThroughCameraId(null); setCameraViewRequest(null); }}
-                  sx={{
-                    flexShrink: 0,
-                    minWidth: 0,
-                    height: 24,
-                    px: 0.75,
-                    py: 0,
-                    borderRadius: 0.5,
-                    bgcolor: editorColors.keycapBg,
-                    color: editorTones.camera.text,
-                    fontSize: '0.6875rem',
-                    fontWeight: 800,
-                    lineHeight: 1,
-                    textTransform: 'none',
-                    whiteSpace: 'nowrap',
-                    '&:hover': { bgcolor: editorColors.keycapBorder, color: editorColors.textStrong },
-                    '&:focus-visible': { outline: `2px solid ${editorTones.camera.accent}`, outlineOffset: 2 },
-                  }}
-                >
-                  Exit
-                </Button>
-              </Stack>
-            </Box>
+            <ViewportModePill icon={<VideocamIcon fontSize="small" sx={{ color: editorTones.camera.accent, flexShrink: 0 }} />} label={`Looking through ${cameraPreviewName(lookThroughCamera.name)}`}
+              action="Exit" tone={editorTones.camera} onAction={() => { setLookThroughCameraId(null); setCameraViewRequest(null); }} />
+          )}
+          {floorImageEdit && (
+            <ViewportModePill icon={<AddPhotoAlternateOutlinedIcon fontSize="small" sx={{ color: editorTones.floorPaths.accent, flexShrink: 0 }} />}
+              label={`Editing floor image: ${stage.objects.find((object) => object.id === floorImageEdit.id)?.name || 'image'}`}
+              action="Done" tone={editorTones.floorPaths} onAction={finishFloorImageEdit} />
           )}
         </Box>
 
@@ -2355,7 +2378,7 @@ const StageBuilderPage = () => {
 
       <Box sx={{ height: 28, pl: 1, pr: 1.25, overflowX: 'auto', flexShrink: 0, display: 'flex', alignItems: 'center', gap: 2, bgcolor: editorColors.topbar, color: editorColors.keycapInk, borderTop: `1px solid ${editorColors.divider}` }}>
         <Stack direction="row" spacing={1.75} alignItems="baseline" sx={{ minWidth: 0, flexShrink: 0 }}>
-          <StatusItem label="Mode" value={lineOperation.mode === 'edit' ? 'Editing line' : builderMode === 'edit' ? (transformMode === 'scale' ? 'resize' : transformMode) : builderMode} tone={editorColors.accentText} />
+          <StatusItem label="Mode" value={floorImageEdit ? 'Editing image' : lineOperation.mode === 'edit' ? 'Editing line' : builderMode === 'edit' ? (transformMode === 'scale' ? 'resize' : transformMode) : builderMode} tone={editorColors.accentText} />
           <StatusItem label="Selected" value={selectedStatus} tone={selectedTone} />
           <StatusItem label="Grid" value={gridVisible ? `${gridSize} m` : 'Hidden'} tone={editorColors.text} />
           {githubEnabled && <StatusItem label="GitHub" value={providerStatusValue} tone={providerStatusTone} />}
@@ -2493,3 +2516,56 @@ const StageBuilderPage = () => {
 };
 
 export default StageBuilderPage;
+
+/** A pill at the top of the viewport for a temporary mode, with the button that leaves it. */
+function ViewportModePill({ icon, label, action, tone, onAction }: { icon: React.ReactNode; label: string; action: string; tone: { text: string; accent: string }; onAction: () => void }) {
+  const { colors: editorColors } = useEditorTheme();
+  return (
+    <Box sx={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', zIndex: 6, maxWidth: 'min(420px, calc(100% - 32px))', pointerEvents: 'none' }}>
+      <Stack
+        direction="row"
+        spacing={0.75}
+        alignItems="center"
+        sx={{
+          maxWidth: '100%',
+          minWidth: 0,
+          height: 34,
+          px: 1,
+          bgcolor: editorColors.glass,
+          color: editorColors.text,
+          border: `1px solid ${editorColors.border}`,
+          borderRadius: 0.75,
+          backdropFilter: 'blur(10px)',
+          pointerEvents: 'auto',
+        }}
+      >
+        {icon}
+        <Typography variant="caption" noWrap sx={{ minWidth: 0, fontWeight: 800, color: editorColors.textStrong }}>{label}</Typography>
+        <Button
+          size="small"
+          variant="text"
+          onClick={onAction}
+          sx={{
+            flexShrink: 0,
+            minWidth: 0,
+            height: 24,
+            px: 0.75,
+            py: 0,
+            borderRadius: 0.5,
+            bgcolor: editorColors.keycapBg,
+            color: tone.text,
+            fontSize: '0.6875rem',
+            fontWeight: 800,
+            lineHeight: 1,
+            textTransform: 'none',
+            whiteSpace: 'nowrap',
+            '&:hover': { bgcolor: editorColors.keycapBorder, color: editorColors.textStrong },
+            '&:focus-visible': { outline: `2px solid ${tone.accent}`, outlineOffset: 2 },
+          }}
+        >
+          {action}
+        </Button>
+      </Stack>
+    </Box>
+  );
+}

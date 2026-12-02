@@ -13,6 +13,8 @@ MAX_STAGE_RECORD_BYTES = 512 * 1024
 MAX_STL_STAGE_RECORD_BYTES = 30 * 1024 * 1024
 MAX_STL_ASSET_BYTES = 10 * 1024 * 1024
 MAX_PREVIEW_BYTES = 512 * 1024
+MAX_IMAGE_ASSET_BYTES = 10 * 1024 * 1024
+IMAGE_ASSET_MIME_TYPES = {"image/png", "image/jpeg"}
 LOCAL_STAGE_VISIBILITIES = {"private", "public"}
 LOCAL_SHARING_LICENSES = {"CC-BY-4.0", "CC0-1.0"}
 SLUG_RE = re.compile(r"[^a-z0-9-]+")
@@ -71,8 +73,26 @@ def _validate_local_assets(value: Any, stl_assets: set[str], key: Optional[str] 
         for child in value:
             _validate_local_assets(child, stl_assets, key)
         return
+    if isinstance(value, str) and key == "texture" and value.startswith("data:image/"):
+        _validate_image_asset(value, stl_assets)
+        return
     if isinstance(value, str) and key in ASSET_KEYS and value.startswith(("data:", "blob:")):
         raise LocalStageValidationError("Embedded and temporary assets are not supported in local database stages yet.")
+
+
+def _validate_image_asset(data_url: str, embedded_assets: set[str]) -> None:
+    if data_url in embedded_assets:
+        return
+    match = DATA_URL_RE.match(data_url)
+    if not match or not match.group(2) or match.group(1) not in IMAGE_ASSET_MIME_TYPES:
+        raise LocalStageValidationError("Images must be base64-encoded PNG or JPEG data URLs.")
+    try:
+        content = base64.b64decode(match.group(3), validate=True)
+    except (ValueError, binascii.Error) as error:
+        raise LocalStageValidationError("Image contains invalid base64 data.") from error
+    if not content or len(content) > MAX_IMAGE_ASSET_BYTES:
+        raise LocalStageValidationError("Image must be non-empty and at most 10 MiB.")
+    embedded_assets.add(data_url)
 
 
 def validate_local_stage_record(record: dict[str, Any]) -> tuple[int, str]:
