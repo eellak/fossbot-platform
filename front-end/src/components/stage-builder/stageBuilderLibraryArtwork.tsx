@@ -5,6 +5,7 @@ import type { StageSemanticKind } from './types';
 const artwork: Partial<Record<StageSemanticKind, string>> = {
   robotSpawn: 'robot_spawn',
   line: 'line_path',
+  floorImage: 'floor_image',
   directionArrow: 'direction_arrow',
   target: 'target',
   checkpoint: 'checkpoint',

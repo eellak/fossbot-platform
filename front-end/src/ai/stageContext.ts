@@ -13,6 +13,8 @@ function safeObject(object: EditorStageObject): Record<string, unknown> {
   delete copy.filename;
   delete copy.originalFileName;
   delete copy.source;
+  delete copy.texture;
+  if (object.kind === 'base' && object.texture) copy.asset = { imported: true, image: true };
   if (object.kind === 'model') copy.asset = { imported: true, format: object.format, normalize: object.normalize };
   if (object.kind === 'audio') copy.asset = { imported: true, sourceType: object.sourceType };
   return copy;
@@ -59,7 +61,7 @@ export function buildStageAssistantContext(stage: EditorStage, target: StageAuth
   return {
     stagePayload,
     selectedObjectIds,
-    catalog: STAGE_OBJECT_CATALOG.filter((item) => item.placeable && item.id !== 'customObject' && item.id !== 'audio').map((item) => item.id),
+    catalog: STAGE_OBJECT_CATALOG.filter((item) => item.placeable && item.id !== 'customObject' && item.id !== 'audio' && item.id !== 'floorImage').map((item) => item.id),
     validation: target === 'validation' ? [...validation.map(validationPayload), ...migrationDiagnostics.map(item => ({ id: `migration:${item.code}`, severity: 'info', objectIds: [], message: item.message, reason: 'Automatic update of the working copy. The original source was retained.' }))].slice(0, 64) : [],
     contextTruncated: sourceObjects.length < (target === 'selection' ? selectedIds.length : target === 'create' ? 0 : stage.objects.length) || knownObjectIds.length < stage.objects.length,
   };

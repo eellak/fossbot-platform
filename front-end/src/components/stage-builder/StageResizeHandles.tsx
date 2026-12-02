@@ -2,7 +2,7 @@ import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef 
 import { Plane, Raycaster, Vector2, Vector3, type Object3D, type Mesh } from 'three';
 import type { MeshRecord } from './StageBuilderScene';
 import type { SceneHandle } from 'src/simulator/scene/scene';
-import { faceDragDirection, faceGeometry, highlightResizeFace, resizeFromFace, type ResizableShape, type ResizeFace, type ResizeTarget, type FaceHighlight } from './stageBuilderFaceResize';
+import { baseCornerPoint, baseCornerScale, faceDragDirection, faceGeometry, highlightResizeFace, resizeBaseFromCorner, resizeFromFace, RESIZE_CORNERS, type ResizableShape, type ResizeCorner, type ResizeFace, type ResizeTarget, type FaceHighlight } from './stageBuilderFaceResize';
 import { getSnapSettings, snapSize, type StageBuilderSnapSettings } from './stageBuilderSnapping';
 import type { EditorColors } from './stageBuilderEditorTheme';
 import { labelWidth, resizeLabel } from './stageBuilderLabelPlacement';
@@ -67,11 +67,53 @@ export interface ResizeControl {
   pressFace: (event: PointerEvent, target: ResizeTarget, point: Vector3) => boolean;
 }
 
+type FloorTile = Extract<ResizableObject, { kind: 'base' }>;
+const floorPlane = new Plane(new Vector3(0, 1, 0), -0.006);
+const sizeText = (tile: FloorTile) => tile.dimensions.map(value => Number(value.toFixed(3))).join(' × ') + ' m';
+
 export const StageResizeHandles = forwardRef<ResizeControl, Props>(function StageResizeHandles(
   { object, getRecord, scene, colors, snap, onPreview, onChange, requestFrame }, ref,
 ) {
   const buttons = useRef(new Map<ResizeFace, HTMLButtonElement>());
   const drag = useRef<Drag | null>(null);
+  const cornerButtons = useRef(new Map<ResizeCorner, HTMLButtonElement>());
+  const cornerDrag = useRef<{ pointerId: number; corner: ResizeCorner; start: FloorTile; next: FloorTile; controlsEnabled: boolean } | null>(null);
+
+  const endCornerDrag = useCallback(() => {
+    const active = cornerDrag.current;
+    if (!active) return;
+    cornerDrag.current = null;
+    const button = cornerButtons.current.get(active.corner);
+    if (button?.hasPointerCapture(active.pointerId)) button.releasePointerCapture(active.pointerId);
+    button?.removeAttribute('data-dragging');
+    if (scene.current) scene.current.controls.enabled = active.controlsEnabled;
+    onPreview(null);
+    requestFrame();
+    return active;
+  }, [onPreview, scene, requestFrame]);
+
+  const cornerPointerDown = (event: React.PointerEvent<HTMLButtonElement>, corner: ResizeCorner) => {
+    const view = scene.current;
+    if (!view || object.kind !== 'base' || drag.current || cornerDrag.current || event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.dataset.dragging = 'true';
+    cornerDrag.current = { pointerId: event.pointerId, corner, start: object, next: object, controlsEnabled: view.controls.enabled };
+    view.controls.enabled = false;
+  };
+
+  const cornerPointerMove = (event: React.PointerEvent) => {
+    const active = cornerDrag.current;
+    const view = scene.current;
+    if (!active || !view || event.pointerId !== active.pointerId) return;
+    const hit = pointerRay(event.nativeEvent, view).intersectPlane(floorPlane, new Vector3());
+    if (!hit) return;
+    const scale = baseCornerScale(active.start, active.corner, hit.x, hit.z);
+    const next = resizeBaseFromCorner(active.start, active.corner, scale, getSnapSettings(snap.preset, snap.rotationPreset, event));
+    if (next.dimensions[0] === active.next.dimensions[0]) return;
+    active.next = next;
+    onPreview(next);
+  };
 
   const handleGeometry = (target: ResizeTarget) => {
     if (object.kind !== 'text') return faceGeometry(object, target);
@@ -96,9 +138,9 @@ export const StageResizeHandles = forwardRef<ResizeControl, Props>(function Stag
   }, [onPreview, scene, requestFrame]);
 
   useEffect(() => {
-    const cancel = () => { endDrag(); };
+    const cancel = () => { endDrag(); endCornerDrag(); };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && drag.current) {
+      if (event.key === 'Escape' && (drag.current || cornerDrag.current)) {
         event.preventDefault();
         event.stopImmediatePropagation();
         cancel();
@@ -111,7 +153,7 @@ export const StageResizeHandles = forwardRef<ResizeControl, Props>(function Stag
       window.removeEventListener('keydown', escape, true);
       window.removeEventListener('blur', cancel);
     };
-  }, [endDrag]);
+  }, [endDrag, endCornerDrag]);
 
   function startDrag(event: PointerEvent, target: ResizeTarget, point?: Vector3) {
     const view = scene.current;
@@ -177,6 +219,19 @@ export const StageResizeHandles = forwardRef<ResizeControl, Props>(function Stag
       const view = scene.current;
       if (!view) return;
       const { clientWidth: width, clientHeight: height } = view.renderer.domElement;
+      if (object.kind === 'base') {
+        const centre = new Vector3(object.position[0], 0.006, object.position[2]).project(view.camera);
+        for (const [corner, button] of cornerButtons.current) {
+          const point = baseCornerPoint(object, corner).project(view.camera);
+          button.hidden = Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1;
+          button.style.left = (point.x + 1) * width / 2 + 'px';
+          button.style.top = (1 - point.y) * height / 2 + 'px';
+          // Screen-space diagonal decides which of the two diagonal cursors fits this corner.
+          button.style.cursor = (point.x - centre.x) * (point.y - centre.y) > 0 ? 'nesw-resize' : 'nwse-resize';
+          const active = cornerDrag.current;
+          button.dataset.size = 'Size ' + (active?.corner === corner ? sizeText(active.start) + ' → ' : '') + sizeText(object);
+        }
+      }
       const ray = new Raycaster();
       const focused = Array.from(buttons.current).find(([, button]) => button.matches(':focus-visible'))?.[0];
       const source = getRecord()?.pickables[0] as Mesh | undefined;
@@ -261,6 +316,30 @@ export const StageResizeHandles = forwardRef<ResizeControl, Props>(function Stag
             distance = (forward ? step : -step) * Math.sign(direction.metresPerPixel);
           }
           const next = resizeWithHandle(object, target, distance, settings);
+          if (next !== object) onChange(next);
+        }} />;
+    })}
+    {object.kind === 'base' && RESIZE_CORNERS.map(corner => {
+      const label = 'Resize from ' + corner.replace('-', ' ') + ' corner, keeping proportions';
+      return <button key={corner} type="button" data-corner aria-label={label} title={label + ' · Drag or use arrow keys'}
+        ref={button => { if (button) cornerButtons.current.set(corner, button); else cornerButtons.current.delete(corner); }}
+        onFocus={requestFrame} onBlur={requestFrame}
+        onPointerDown={event => cornerPointerDown(event, corner)} onPointerMove={cornerPointerMove}
+        onPointerUp={event => {
+          if (event.pointerId !== cornerDrag.current?.pointerId) return;
+          cornerPointerMove(event);
+          const ended = endCornerDrag();
+          if (ended && ended.start !== ended.next) onChange(ended.next);
+        }}
+        onPointerCancel={event => { if (event.pointerId === cornerDrag.current?.pointerId) endCornerDrag(); }}
+        onLostPointerCapture={event => { if (event.pointerId === cornerDrag.current?.pointerId) endCornerDrag(); }}
+        onKeyDown={event => {
+          if (cornerDrag.current || !['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].includes(event.key)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const settings = getSnapSettings(snap.preset, snap.rotationPreset, event);
+          const step = (settings.resize || 0.01) * (['ArrowUp', 'ArrowRight'].includes(event.key) ? 1 : -1);
+          const next = resizeBaseFromCorner(object, corner, (object.dimensions[0] + step) / object.dimensions[0], settings);
           if (next !== object) onChange(next);
         }} />;
     })}

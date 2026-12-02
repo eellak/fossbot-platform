@@ -109,6 +109,11 @@ export function pickResizeFace(object: ResizableShape, hit: Intersection | undef
     if (!hit.uv) return;
     const { x, y } = hit.uv;
     const [width, depth] = object.dimensions;
+    // Only a band along each edge resizes; pressing inside the tile drags it instead.
+    const edgeDistance = Math.min(Math.min(x, 1 - x) * width, Math.min(y, 1 - y) * depth);
+    const hitDepth = -camera.worldToLocal(hit.point.clone()).z;
+    const pixelSize = viewportHeight ? 2 * hitDepth * Math.tan(camera.getEffectiveFOV() * Math.PI / 360) / viewportHeight : 0;
+    if (pixelSize && edgeDistance > Math.min(pixelSize * (touch ? 22 : 12), Math.min(width, depth) * 0.25)) return;
     if (Math.min(x, 1 - x) * width < Math.min(y, 1 - y) * depth) return { face: x < 0.5 ? 'left' : 'right' };
     return { face: y < 0.5 ? 'front' : 'back' };
   }
@@ -208,4 +213,35 @@ export function resizeFromFace(object: ResizableShape, target: ResizeTarget, dis
   const next = { ...object, position, dimensions: [...object.dimensions] } as typeof object;
   next.dimensions[index] = size;
   return next;
+}
+
+export type ResizeCorner = 'left-back' | 'right-back' | 'left-front' | 'right-front';
+export const RESIZE_CORNERS: ResizeCorner[] = ['left-back', 'right-back', 'left-front', 'right-front'];
+type FloorTile = Extract<ResizableShape, { kind: 'base' }>;
+const cornerSigns: Record<ResizeCorner, [number, number]> = { 'left-back': [-1, -1], 'right-back': [1, -1], 'left-front': [-1, 1], 'right-front': [1, 1] };
+
+export function baseCornerPoint(object: FloorTile, corner: ResizeCorner): Vector3 {
+  const [sx, sz] = cornerSigns[corner];
+  return new Vector3(object.position[0] + sx * object.dimensions[0] / 2, 0.006, object.position[2] + sz * object.dimensions[1] / 2);
+}
+
+/** How far along its diagonal a floor point drags the corner: 1 keeps the size. */
+export function baseCornerScale(object: FloorTile, corner: ResizeCorner, x: number, z: number): number {
+  const [sx, sz] = cornerSigns[corner];
+  const [width, depth] = object.dimensions;
+  const anchorX = object.position[0] - sx * width / 2;
+  const anchorZ = object.position[2] - sz * depth / 2;
+  return ((x - anchorX) * sx * width + (z - anchorZ) * sz * depth) / (width * width + depth * depth);
+}
+
+/** Scales a floor tile from a corner, keeping its proportions. The opposite corner stays put. */
+export function resizeBaseFromCorner(object: FloorTile, corner: ResizeCorner, scale: number, snap: StageBuilderSnapSettings): FloorTile {
+  const [sx, sz] = cornerSigns[corner];
+  const [width, depth] = object.dimensions;
+  const nextWidth = snapSize(width * scale, snap, 0.02 * Math.max(1, width / depth));
+  if (nextWidth === width) return object;
+  const nextDepth = Math.round(depth * nextWidth / width * 1000) / 1000;
+  const anchorX = object.position[0] - sx * width / 2;
+  const anchorZ = object.position[2] - sz * depth / 2;
+  return { ...object, dimensions: [nextWidth, nextDepth], position: [anchorX + sx * nextWidth / 2, object.position[1], anchorZ + sz * nextDepth / 2] };
 }

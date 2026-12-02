@@ -56,6 +56,10 @@ export type StageBaseEntry = {
   position: [number, number];
   name?: string;
   challenge?: StageChallengeMetadata;
+  /** Image drawn on the tile, as a URL or data URL. */
+  texture?: string;
+  /** Size of one image tile in metres. Absent means one image stretched over the tile. */
+  tile?: [number, number];
 };
 
 export type StagePrimitiveCollisionMode = 'auto' | 'none';
@@ -262,6 +266,7 @@ export type StageObjectKind = 'base' | 'cube' | 'cylinder' | 'sphere' | 'wedge' 
 export type StageSemanticKind =
   | 'floor'
   | 'baseTile'
+  | 'floorImage'
   | 'floorMaterial'
   | 'wall'
   | 'block'
@@ -353,6 +358,8 @@ export type EditorBaseObject = EditorObjectCommon & {
   position: Vec3;
   dimensions: [number, number];
   color: string;
+  texture?: string;
+  tile?: Vec2;
 };
 
 export type EditorCubeObject = EditorObjectCommon & {

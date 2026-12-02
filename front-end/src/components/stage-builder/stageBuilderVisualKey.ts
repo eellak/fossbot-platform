@@ -47,10 +47,9 @@ export function objectVisualKey(object: EditorStageObject, options: ObjectVisual
     if (transformFields.has(key)) continue;
     appearance[key] = source[key];
   }
-  if (typeof appearance.filename === 'string') {
-    appearance.filename = appearance.filename.startsWith('data:')
-      ? { assetId: stageAssetIdentity(appearance.filename) }
-      : options.resolvedAssetUrl ?? appearance.filename;
+  for (const key of ['filename', 'texture']) {
+    const value = appearance[key];
+    if (typeof value === 'string') appearance[key] = value.startsWith('data:') ? { assetId: stageAssetIdentity(value) } : options.resolvedAssetUrl ?? value;
   }
   return JSON.stringify({
     appearance,

@@ -175,6 +175,8 @@ export function editorStageToConfig(stage: EditorStage): StageJsonEntry[] {
         position: [object.position[0], object.position[2]],
         name: object.name || object.semanticKind || 'base',
         challenge: challengeForObject(object),
+        texture: object.texture,
+        tile: object.texture ? object.tile : undefined,
       });
       const label = markerTextFor(object);
       if (label) entries.push(label);
@@ -368,7 +370,7 @@ function configEntryToEditorObject(entry: StageJsonEntry, index: number): Editor
   if (entry.type === 'floor') return null;
   if (entry.type === 'base') {
     const base = entry as StageBaseEntry;
-    const semanticKind = base.challenge ? SEMANTIC_BY_CHALLENGE[base.challenge.kind] : inferSemanticKindFromConfig('base', base.name, base.material?.color);
+    const semanticKind = base.challenge ? SEMANTIC_BY_CHALLENGE[base.challenge.kind] : base.texture ? 'floorImage' : inferSemanticKindFromConfig('base', base.name, base.material?.color);
     return {
       id: makeLocalStageId(),
       kind: 'base',
@@ -378,6 +380,8 @@ function configEntryToEditorObject(entry: StageJsonEntry, index: number): Editor
       position: [base.position[0], 0, base.position[1]],
       dimensions: base.dimensions,
       color: String(base.material?.color || 'lightgreen'),
+      texture: base.texture,
+      tile: base.tile,
     };
   }
   if (entry.type === 'cube') {

@@ -79,7 +79,7 @@ test('every placeable catalogue tile is named, prefabs render compositions and s
   } finally { act(() => root.unmount()); host.remove(); }
 });
 
-test('both editor themes use the 13 Classic glyphs as decorative previews', async () => {
+test('both editor themes use the 14 Classic glyphs as decorative previews', async () => {
   function Previews({ variant }: { variant: EditorVariant }) {
     const theme = useEditorTheme();
     return <EditorThemeProvider value={{ ...theme, variant, colors: getEditorColors(variant) }}><Library /></EditorThemeProvider>;
@@ -91,8 +91,8 @@ test('both editor themes use the 13 Classic glyphs as decorative previews', asyn
       await act(async () => root.render(<Previews variant={variant} />));
       const glyphs = [...host.querySelectorAll<HTMLElement>('.library-preview > span[aria-hidden="true"]')];
       const masks = glyphs.map(glyph => glyph.style.mask);
-      expect(masks).toHaveLength(13);
-      expect(new Set(masks).size).toBe(13);
+      expect(masks).toHaveLength(14);
+      expect(new Set(masks).size).toBe(14);
       for (const mask of masks) expect(mask).toMatch(/\/stage-builder\/icons\/classic\/[a-z_]+\.svg"/);
     }
   } finally { act(() => root.unmount()); }

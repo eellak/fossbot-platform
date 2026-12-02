@@ -156,6 +156,8 @@ export interface StageInspectorProps extends LineEditorActions {
   onObjectPreview?: (object: EditorStageObject | null) => void;
   objects?: EditorStageObject[];
   onLookThroughCamera?: (camera: EditorCameraObject) => void;
+  /** Moves to the top view with resize handles until Done. */
+  onEditFloorImage?: (id: string) => void;
   // Kept for deprecated drawer callers; deletion now lives outside the inspector body.
   onDelete?: (id: string) => void;
 }
@@ -262,7 +264,7 @@ export function ColorPickerField({ value, disabled, onChange, onPreview, pickerA
   </>;
 }
 
-export function StageInspector({ object, selectedCount = object ? 1 : 0, advancedOpen = false, onAdvancedOpenChange, onChange, onObjectPreview, objects = [], onLookThroughCamera, lineOperation, onLineOperationChange, onDeleteLine, onLinePreview }: StageInspectorProps) {
+export function StageInspector({ object, selectedCount = object ? 1 : 0, advancedOpen = false, onAdvancedOpenChange, onChange, onObjectPreview, objects = [], onLookThroughCamera, onEditFloorImage, lineOperation, onLineOperationChange, onDeleteLine, onLinePreview }: StageInspectorProps) {
   const { colors: editorColors, type: editorType } = useEditorTheme();
   const audioPreviewRef = React.useRef<HTMLAudioElement | null>(null);
   const [audioPreviewPlaying, setAudioPreviewPlaying] = React.useState(false);
@@ -389,7 +391,7 @@ export function StageInspector({ object, selectedCount = object ? 1 : 0, advance
             } as Partial<EditorStageObject>);
           }}>
             <MenuItem value="">Object</MenuItem>
-            {STAGE_OBJECT_CATALOG.filter((item) => item.placeable || item.id === role).map((item) => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
+            {STAGE_OBJECT_CATALOG.filter((item) => (item.placeable && item.id !== 'floorImage') || item.id === role).map((item) => <MenuItem key={item.id} value={item.id}>{item.label}</MenuItem>)}
           </TextField>
         </FieldRow>
         {object.kind === 'cube' && Number.isInteger(object.floorMaterialCode) && <FullRow>
@@ -502,6 +504,22 @@ export function StageInspector({ object, selectedCount = object ? 1 : 0, advance
                 <StageBuilderNumberField axis="Z" {...commonNumberProps} disabled={locked} value={object.dimensions[1]} onChange={(event) => onChange({ ...object, dimensions: [object.dimensions[0], minPositive(event.target.value, object.dimensions[1])] })} />
               </InlineFields>
             </FieldRow>
+            {object.texture && (
+              <FieldRow label="Image">
+                <Stack direction="row" spacing={1} alignItems="center">
+                  {onEditFloorImage && <Button size="small" variant="outlined" disabled={locked} onClick={() => onEditFloorImage(object.id)}>Edit image</Button>}
+                  <FormControlLabel control={<Checkbox checked={!!object.tile} disabled={locked} onChange={(event) => onChange({ ...object, tile: event.target.checked ? [object.dimensions[0] / 2, object.dimensions[1] / 2] : undefined })} />} label="Tile" />
+                </Stack>
+              </FieldRow>
+            )}
+            {object.texture && object.tile && (
+              <FieldRow label="Tile size">
+                <InlineFields>
+                  <StageBuilderNumberField axis="X" {...commonNumberProps} disabled={locked} inputProps={{ min: 0.05, step: 0.05, 'aria-label': 'Image tile width' }} value={object.tile[0]} onChange={(event) => onChange({ ...object, tile: [minPositive(event.target.value, object.tile![0], 0.05), object.tile![1]] })} />
+                  <StageBuilderNumberField axis="Z" {...commonNumberProps} disabled={locked} inputProps={{ min: 0.05, step: 0.05, 'aria-label': 'Image tile depth' }} value={object.tile[1]} onChange={(event) => onChange({ ...object, tile: [object.tile![0], minPositive(event.target.value, object.tile![1], 0.05)] })} />
+                </InlineFields>
+              </FieldRow>
+            )}
             {['target', 'checkpoint', 'dangerZone', 'sensorZone', 'targetZone'].includes(object.semanticKind || '') && <FullRow><Alert severity="info">Challenge markers export with stable IDs and world-coordinate bounds for mission rules.</Alert></FullRow>}
           </>
         )}

@@ -15,7 +15,7 @@ export type StageAuthoringTarget = 'create' | 'stage' | 'selection' | 'validatio
 // `wedge` has a creator but no library tile, so it is allowed here even though it
 // is absent from STAGE_OBJECT_CATALOG.
 const SUPPORTED_KINDS = new Set([
-  ...STAGE_OBJECT_CATALOG.filter((item) => item.placeable && item.id !== 'audio' && item.id !== 'customObject').map((item) => item.id),
+  ...STAGE_OBJECT_CATALOG.filter((item) => item.placeable && item.id !== 'audio' && item.id !== 'customObject' && item.id !== 'floorImage').map((item) => item.id),
   'wedge',
 ]);
 const PATCH_FIELDS = new Set(['name', 'color', 'mass', 'immovable', 'collision', 'hidden', 'locked', 'text', 'scale', 'onFloor', 'intensity', 'range', 'angle', 'penumbra', 'fov', 'pitch', 'subtype', 'challenge']);

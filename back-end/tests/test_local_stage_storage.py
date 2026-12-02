@@ -36,6 +36,18 @@ class LocalStageStorageTests(unittest.TestCase):
         self.assertGreater(size, MAX_STAGE_RECORD_BYTES)
         self.assertEqual(len(checksum), 64)
 
+    def test_accepts_embedded_floor_image(self):
+        data_url = "data:image/png;base64," + base64.b64encode(b"\x89PNG" + b"\0" * (600 * 1024)).decode()
+        tile = {"type": "base", "dimensions": [2, 1], "position": [0, 0], "texture": data_url}
+        size, _ = validate_local_stage_record({"config": [tile], "editor": {"objects": [{"kind": "base", "texture": data_url}]}})
+        self.assertGreater(size, MAX_STAGE_RECORD_BYTES)
+
+    def test_rejects_other_embedded_images(self):
+        with self.assertRaisesRegex(LocalStageValidationError, "PNG or JPEG"):
+            validate_local_stage_record({"config": [{"type": "base", "texture": "data:image/svg+xml;base64,PHN2Zz4="}]})
+        with self.assertRaisesRegex(LocalStageValidationError, "invalid base64"):
+            validate_local_stage_record({"config": [{"type": "base", "texture": "data:image/png;base64,%%%"}]})
+
     def test_rejects_non_embedded_model(self):
         with self.assertRaisesRegex(LocalStageValidationError, "embedded STL"):
             validate_local_stage_record({"config": [{"type": "model", "filename": "asset.stl"}]})

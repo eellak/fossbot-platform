@@ -56,7 +56,7 @@ export function stageFingerprint(stage: EditorStage): string {
   // The config is derived from these fields. Avoid serializing embedded model
   // data twice for every dirty-state check after a transform.
   return JSON.stringify({ title: stage.title, description: stage.description, floor: stage.floor, metadata: stage.metadata, objects: stage.objects }, (key, value) =>
-    key === 'filename' && typeof value === 'string' && value.startsWith('data:') ? { assetId: stageAssetIdentity(value) } : value);
+    (key === 'filename' || key === 'texture') && typeof value === 'string' && value.startsWith('data:') ? { assetId: stageAssetIdentity(value) } : value);
 }
 
 export function readStageBuilderDraft(scope?: string | number | null): StageBuilderDraft | null {
