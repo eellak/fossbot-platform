@@ -848,7 +848,7 @@ def release_course_payload(course: Course, release: CourseRelease) -> dict[str, 
             "id": release.id,
             "version": release.version,
             "published_at": release.published_at,
-            "lessons": student_release_lessons(release.snapshot["lessons"]),
+            "lessons": student_release_lessons(release.snapshot.get("lessons", [])),
         },
     })
     return payload
@@ -1303,7 +1303,11 @@ def list_public_courses(
     releases = {release.id: release for release in db.query(CourseRelease).filter(
         CourseRelease.id.in_([course.latest_published_release_id for course in courses])
     ).all()} if courses else {}
-    return [release_course_payload(course, releases[course.latest_published_release_id]) for course in courses]
+    return [
+        release_course_payload(course, releases[course.latest_published_release_id])
+        for course in courses
+        if course.latest_published_release_id in releases
+    ]
 
 
 @router.get("/courses/{course_id}", response_model=StudentCourseResponse)
@@ -1325,7 +1329,9 @@ def read_published_course(
         release_id = course.latest_published_release_id
     else:
         raise HTTPException(status_code=404, detail="Course not found")
-    release = db.query(CourseRelease).filter(CourseRelease.id == release_id).one()
+    release = db.query(CourseRelease).filter(CourseRelease.id == release_id).first()
+    if release is None:
+        raise HTTPException(status_code=404, detail="Course release not found")
     return release_course_payload(course, release)
 
 

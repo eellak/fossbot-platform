@@ -1428,3 +1428,50 @@ def test_mission_does_not_replace_self_completion(client_for, users):
     completed = learner.post(f"/enrollments/{enrollment['id']}/lessons/{lesson['lesson_key']}/complete")
     assert completed.status_code == 200
     assert completed.json()["progress"][0]["completion_method"] == "self"
+
+
+def test_published_catalog_skips_courses_with_missing_release(client_for, users, db):
+    tutor, _, student, _ = users
+    teacher = client_for(tutor)
+    course = create_course(teacher)
+    add_lesson(teacher, course["id"])
+    assert teacher.post(f"/courses/{course['id']}/publish").status_code == 201
+    stored = db.query(Course).filter(Course.id == course["id"]).one()
+    stored.latest_published_release_id = 999999
+    db.commit()
+
+    response = client_for(student).get("/courses")
+    assert response.status_code == 200
+    assert all(item["id"] != course["id"] for item in response.json())
+
+
+def test_published_course_returns_404_when_release_is_missing(client_for, users, db):
+    tutor, _, student, _ = users
+    teacher = client_for(tutor)
+    course = create_course(teacher)
+    add_lesson(teacher, course["id"])
+    assert teacher.post(f"/courses/{course['id']}/publish").status_code == 201
+    stored = db.query(Course).filter(Course.id == course["id"]).one()
+    stored.latest_published_release_id = 999999
+    db.commit()
+
+    response = client_for(student).get(f"/courses/{course['id']}")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Course release not found"
+
+
+def test_release_payload_tolerates_snapshot_without_lessons(client_for, users, db):
+    tutor, _, student, _ = users
+    teacher = client_for(tutor)
+    course = create_course(teacher)
+    add_lesson(teacher, course["id"])
+    release = teacher.post(f"/courses/{course['id']}/publish").json()
+    stored = db.query(CourseRelease).filter(CourseRelease.id == release["id"]).one()
+    snapshot = dict(stored.snapshot)
+    snapshot.pop("lessons", None)
+    stored.snapshot = snapshot
+    db.commit()
+
+    response = client_for(student).get(f"/courses/{course['id']}")
+    assert response.status_code == 200
+    assert response.json()["latest_release"]["lessons"] == []
