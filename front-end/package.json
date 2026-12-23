@@ -75,7 +75,7 @@
     "simplebar": "^6.2.5",
     "simplebar-react": "2.4.1",
     "slick-carousel": "^1.8.1",
-    "socket.io-client": "^4.7.4",
+    "socket.io-client": "^4.8.4",
     "stats.js": "^0.17.0",
     "stylis-plugin-rtl": "2.0.2",
     "three": "^0.164.1",
