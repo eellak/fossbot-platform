@@ -35,7 +35,7 @@
     "@uiw/react-color": "^2.10.3",
     "apexcharts": "^3.44.0",
     "autoprefixer": "^10.4.16",
-    "axios": "0.27.2",
+    "axios": "0.36.0",
     "blockly": "^10.4.3",
     "crypto-browserify": "^3.12.0",
     "firebase": "^12.13.0",
