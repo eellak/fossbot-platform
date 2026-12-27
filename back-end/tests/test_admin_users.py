@@ -34,6 +34,16 @@ def test_new_local_account_is_activated_on_registration(db, monkeypatch):
     assert registered.activated is True
 
 
+def test_registration_does_not_log_password(db, monkeypatch, capsys):
+    monkeypatch.setattr("main.get_hashed", lambda _password: "hashed")
+    asyncio.run(register_user(RegisterRequest(
+        username="quiet-student", password="made-up-secret-123", firstname="Quiet", lastname="Student", email="quiet@example.test",
+    ), db))
+    captured = capsys.readouterr()
+    assert "made-up-secret-123" not in captured.out
+    assert "made-up-secret-123" not in captured.err
+
+
 def test_inactive_local_account_cannot_authenticate(db, users):
     student = users[2]
     student.activated = False
