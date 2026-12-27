@@ -679,7 +679,6 @@ async def update_access_revoked_status(user_id: int, access_revoked_update: Upda
 @app.post("/register/")
 async def register_user(register_request: RegisterRequest, db: SessionLocal = Depends(get_db)):
     # Check if the user already exists
-    print(register_request)
     db_user = get_user(db, register_request.username)
     if db_user:
         raise HTTPException(status_code=400, detail="Username already registered")
